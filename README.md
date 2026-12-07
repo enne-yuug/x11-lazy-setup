@@ -99,6 +99,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
 | Polish Pro + U.S. | `setxkbmap pl` | The US layout with Polish letters on AltGr. |
+| desktop picture | `feh` in `~/.xinitrc` | The image is `system/usr/share/backgrounds/x11-lazy-setup/wallpaper.jpg`, scaled to fill each monitor. It shows on empty workspaces and in the gaps. To change it, replace that file and re-run `./install.sh`. |
 | natural scrolling | `system/etc/X11/xorg.conf.d/30-lazy-input.conf` | Touchpads scroll naturally. Mice use a flat acceleration profile; TrackPoints keep the adaptive one. |
 
 ## Keys
@@ -154,7 +155,7 @@ src/{dwm,st,dmenu}/         PIN (upstream url, tag, commit), patches/*.diff, con
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
 home/                       mirrors $HOME: .xinitrc, .zprofile, .zshrc, .p10k.zsh,
                             .config/nvim, .local/bin/dwm-status
-system/                     mirrors /: X input config
+system/                     mirrors /: X input config, the wallpaper
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 image/build.sh              live ISO (archiso releng + install.sh --root)
 out/                        built ISOs (git-ignored)

@@ -17,9 +17,13 @@ fi
 # layout with Polish letters on AltGr.
 setxkbmap pl
 
-# Behind the 15px gaps (the Mac shows its wallpaper there). Same dark tone
-# as the nvim panels (colorscheme.lua panel_bg).
+# Wallpaper: on empty workspaces and behind the 15px gaps, like the Mac's.
+# feh scales it to fill each monitor, cropping the edges. If the image is
+# missing, the solid colour shows instead: the same dark tone as the nvim
+# panels (colorscheme.lua panel_bg).
 xsetroot -solid '#1f201b'
+wallpaper=/usr/share/backgrounds/x11-lazy-setup/wallpaper.jpg
+[ -r "$wallpaper" ] && feh --no-fehbg --bg-fill "$wallpaper"
 
 # Bar items (volume, battery, date, time); sketchybar's job on the Mac.
 "$HOME/.local/bin/dwm-status" &
