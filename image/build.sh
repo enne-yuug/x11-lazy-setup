@@ -2,6 +2,8 @@
 # Build a live ISO of this desktop with archiso. It boots (BIOS or UEFI, e.g.
 # from Ventoy) straight into dwm as user "live", with everything install.sh
 # sets up, nvim's plugins and language servers included, so it works offline.
+# It also carries the laptop test tools in image/test-packages.txt (image only),
+# with Bluetooth and the smart card daemon enabled.
 #
 #   sudo ./image/build.sh                               # ISO in ./out/
 #   sudo ./image/build.sh -o /run/media/$USER/Ventoy    # straight onto the stick
@@ -24,6 +26,7 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 RELENG=/usr/share/archiso/configs/releng
+TEST_PKGS=$REPO/image/test-packages.txt
 LIVE_USER=live
 OUT=$REPO/out
 WORK=/var/tmp/x11-lazy-setup-iso
@@ -74,10 +77,11 @@ done
 # ---------------------------------------------------------------- checks
 
 ((EUID == 0)) || die "run as root (sudo): the image root has to be owned by root"
-for tool in mkarchiso pacstrap arch-chroot useradd findmnt; do
+for tool in mkarchiso pacstrap arch-chroot useradd findmnt pacman; do
 	command -v "$tool" >/dev/null || die "missing $tool: pacman -S archiso arch-install-scripts"
 done
 [[ -d $RELENG ]] || die "no $RELENG (archiso not installed?)"
+[[ -f $TEST_PKGS ]] || die "missing $TEST_PKGS"
 [[ $WORK == /?* && $WORK != *..* ]] || die "--work must be an absolute path"
 WORK=${WORK%/}
 mkdir -p "$OUT"
@@ -120,6 +124,30 @@ grep -q '^iso_name="x11-lazy-setup"' "$PROFILE/profiledef.sh" || die "profiledef
 # grml's system-wide zsh config would load before the user's .zshrc
 sed -i '/^grml-zsh-config$/d' "$PROFILE/packages.x86_64"
 grep -qx sudo "$PROFILE/packages.x86_64" || echo sudo >>"$PROFILE/packages.x86_64"
+
+# laptop test tools (image only): image/test-packages.txt. mkarchiso installs
+# the profile's package list, so they go there, once each. Names are checked
+# against pacman first, so a typo stops the build now, not after the root is built.
+step "Profile: test tools from image/test-packages.txt"
+mapfile -t test_pkgs < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^[[:space:]]*$/d' "$TEST_PKGS")
+missing=()
+for p in "${test_pkgs[@]}"; do
+	pacman -Si "$p" >/dev/null 2>&1 || missing+=("$p")
+done
+((${#missing[@]} == 0)) || die "not in the pacman repos (or the host needs pacman -Sy): ${missing[*]}"
+for p in "${test_pkgs[@]}"; do
+	grep -qxF "$p" "$PROFILE/packages.x86_64" || echo "$p" >>"$PROFILE/packages.x86_64"
+done
+
+# services the test tools need, enabled the way releng enables its own: as
+# symlinks in the overlay (mkarchiso copies symlinks as they are)
+enable_unit() { # enable_unit UNIT WANTS_DIR [ALIAS]
+	install -d "$OVERLAY/etc/systemd/system/$2"
+	ln -sfn "/usr/lib/systemd/system/$1" "$OVERLAY/etc/systemd/system/$2/$1"
+	[[ -z ${3:-} ]] || ln -sfn "/usr/lib/systemd/system/$1" "$OVERLAY/etc/systemd/system/$3"
+}
+enable_unit bluetooth.service bluetooth.target.wants dbus-org.bluez.service # bluetoothctl
+enable_unit pcscd.socket sockets.target.wants                               # pcsc_scan
 
 # accounts: keep the ones in the pre-filled root. releng's overlay would
 # replace /etc/passwd and /etc/shadow, dropping the system users (polkitd,

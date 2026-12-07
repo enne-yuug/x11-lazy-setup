@@ -80,10 +80,21 @@ straight into dwm. `live` has no password and passwordless sudo. Everything
 `install.sh` sets up is there, including nvim's plugins and language servers,
 so it works offline. NetworkManager runs the network (`nmtui`).
 
+It's also the bench test stick for refurbished laptops: `image/test-packages.txt`
+lists every tool the pre-sale checklist uses (hardware inventory, Memtest86+,
+battery, GPU, key testers, audio, webcam, Bluetooth, fingerprint and smart card
+readers, SMART and secure erase, sensors and CPU stress), grouped by checklist
+section. They go into the image only, not onto machines set up with
+`install.sh`. Bluetooth and the smart card daemon start on boot. To add a tool,
+add a line there and rebuild; `build.sh` checks every name with `pacman -Si`
+before it starts.
+
 How it's built:
 - It starts from archiso's `releng` profile, for the boot loaders, firmware and live tools.
 - It swaps releng's systemd-networkd/iwd for NetworkManager and the root autologin for `live`.
 - It fills the root with `install.sh --root` before `mkarchiso` packs it.
+- It adds `image/test-packages.txt` to the profile's package list and enables
+  `bluetooth.service` and `pcscd.socket`.
 
 The build takes several GB of scratch space in `/var/tmp` and wipes it before
 and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
@@ -158,5 +169,6 @@ home/                       mirrors $HOME: .xinitrc, .zprofile, .zshrc, .p10k.zs
 system/                     mirrors /: X input config, the wallpaper
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 image/build.sh              live ISO (archiso releng + install.sh --root)
+image/test-packages.txt     laptop test tools, live ISO only
 out/                        built ISOs (git-ignored)
 ```
