@@ -1,0 +1,4 @@
+# Upstream source install.sh builds from. KEY=value lines, read (not sourced) by install.sh.
+url=https://git.suckless.org/dwm
+tag=6.8
+commit=f63cde9354504ee9cfecc07517c03736d0f90c26

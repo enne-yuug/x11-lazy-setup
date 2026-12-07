@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: x11-lazy-setup <noreply@localhost>
+Date: Sat, 5 Dec 2026 14:23:07 +0000
+Subject: [PATCH] lineheight: minimum menu line height (-h, config lineheight)
+
+So dmenu covers the 32px dwm bar exactly, the way the bar items look
+on the Mac. The text cursor stays font-sized and centred. Same idea as
+https://tools.suckless.org/dmenu/patches/line-height/.
+---
+ config.def.h | 2 ++
+ dmenu.c      | 8 +++++---
+ 2 files changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/config.def.h b/config.def.h
+index 1edb647..02dfaa3 100644
+--- a/config.def.h
++++ b/config.def.h
+@@ -15,6 +15,8 @@ static const char *colors[SchemeLast][2] = {
+ };
+ /* -l option; if nonzero, dmenu uses vertical list with given number of lines */
+ static unsigned int lines      = 0;
++/* -h option; minimum height of a menu line, e.g. the dwm bar height */
++static unsigned int lineheight = 0;
+ 
+ /*
+  * Characters not considered part of a word while deleting words
+diff --git a/dmenu.c b/dmenu.c
+index fd49549..1c91e5f 100644
+--- a/dmenu.c
++++ b/dmenu.c
+@@ -164,7 +164,7 @@ drawmenu(void)
+ 	curpos = TEXTW(text) - TEXTW(&text[cursor]);
+ 	if ((curpos += lrpad / 2 - 1) < w) {
+ 		drw_setscheme(drw, scheme[SchemeNorm]);
+-		drw_rect(drw, x + curpos, 2, 2, bh - 4, 1, 0);
++		drw_rect(drw, x + curpos, (bh - (int)drw->fonts->h) / 2 + 1, 2, drw->fonts->h - 2, 1, 0);
+ 	}
+ 
+ 	if (lines > 0) {
+@@ -633,7 +633,7 @@ setup(void)
+ 	utf8 = XInternAtom(dpy, "UTF8_STRING", False);
+ 
+ 	/* calculate menu geometry */
+-	bh = drw->fonts->h + 2;
++	bh = MAX(drw->fonts->h + 2, lineheight);
+ 	lines = MAX(lines, 0);
+ 	mh = (lines + 1) * bh;
+ #ifdef XINERAMA
+@@ -714,7 +714,7 @@ setup(void)
+ static void
+ usage(void)
+ {
+-	die("usage: dmenu [-bfiv] [-l lines] [-p prompt] [-fn font] [-m monitor]\n"
++	die("usage: dmenu [-bfiv] [-l lines] [-h height] [-p prompt] [-fn font] [-m monitor]\n"
+ 	    "             [-nb color] [-nf color] [-sb color] [-sf color] [-w windowid]");
+ }
+ 
+@@ -741,6 +741,8 @@ main(int argc, char *argv[])
+ 		/* these options take one argument */
+ 		else if (!strcmp(argv[i], "-l"))   /* number of lines in vertical list */
+ 			lines = atoi(argv[++i]);
++		else if (!strcmp(argv[i], "-h"))   /* minimum line height */
++			lineheight = MAX(atoi(argv[++i]), 0);
+ 		else if (!strcmp(argv[i], "-m"))
+ 			mon = atoi(argv[++i]);
+ 		else if (!strcmp(argv[i], "-p"))   /* adds prompt to left of input field */

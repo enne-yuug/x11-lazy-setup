@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: x11-lazy-setup <noreply@localhost>
+Date: Sat, 5 Dec 2026 14:19:50 +0000
+Subject: [PATCH 5/5] dwmac commands: match the Mac's dwmac key behaviour
+
+focusdir (focus next|prev, no wrap), swapstack (swap next|prev, focus
+stays, no wrap), tomaster (move-node-to-master, no-op on the master),
+movefloat / resizefloat (move left|right and resize smart: floating
+windows only), tagview (move-node-to-workspace N + workspace N, window
+lands at the bottom of N's stack).
+---
+ dwm.c | 120 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 120 insertions(+)
+
+diff --git a/dwm.c b/dwm.c
+index 6ad48f7..1a451be 100644
+--- a/dwm.c
++++ b/dwm.c
+@@ -239,6 +239,13 @@ static int xerror(Display *dpy, XErrorEvent *ee);
+ static int xerrordummy(Display *dpy, XErrorEvent *ee);
+ static int xerrorstart(Display *dpy, XErrorEvent *ee);
+ static void zoom(const Arg *arg);
++/* dwmac commands */
++static void focusdir(const Arg *arg);
++static void movefloat(const Arg *arg);
++static void resizefloat(const Arg *arg);
++static void swapstack(const Arg *arg);
++static void tagview(const Arg *arg);
++static void tomaster(const Arg *arg);
+ 
+ /* variables */
+ static const char broken[] = "broken";
+@@ -2235,6 +2242,119 @@ xerrorstart(Display *dpy, XErrorEvent *ee)
+ 	return -1;
+ }
+ 
++/*
++ * dwmac commands: the same behaviour as the Mac's dwmac (hillyu/Dwmac 0.2.1)
++ * bindings, which differ from stock dwm in small ways.
++ */
++
++static int
++canfloatmove(const Client *c)
++{
++	return c && !c->isfullscreen && (c->isfloating || !c->mon->lt[c->mon->sellt]->arrange);
++}
++
++/* `focus next|prev`: like focusstack(), but stops at the ends (dwmac's
++ * default --boundaries-action stop) instead of wrapping around */
++void
++focusdir(const Arg *arg)
++{
++	Client *c = NULL, *i;
++
++	if (!selmon->sel || (selmon->sel->isfullscreen && lockfullscreen))
++		return;
++	if (arg->i > 0)
++		for (c = selmon->sel->next; c && !ISVISIBLE(c); c = c->next);
++	else
++		for (i = selmon->clients; i != selmon->sel; i = i->next)
++			if (ISVISIBLE(i))
++				c = i;
++	if (c) {
++		focus(c);
++		restack(selmon);
++	}
++}
++
++/* `move left|right|up|down`: floating windows only, fixed 50px steps in
++ * dwmac; here arg->i is the x step */
++void
++movefloat(const Arg *arg)
++{
++	Client *c = selmon->sel;
++
++	if (!canfloatmove(c))
++		return;
++	resize(c, c->x + arg->i, c->y, c->w, c->h, 1);
++}
++
++/* `resize smart +-N`: floating windows only, changes the width */
++void
++resizefloat(const Arg *arg)
++{
++	Client *c = selmon->sel;
++
++	if (!canfloatmove(c))
++		return;
++	resize(c, c->x, c->y, MAX(c->w + arg->i, 10), c->h, 1);
++}
++
++/* `swap next|prev`: swap the focused tiled window with its tiled
++ * neighbour, focus stays on it, no wrap-around */
++void
++swapstack(const Arg *arg)
++{
++	Client *sel = selmon->sel, *c = NULL, *i, **ps, **pc, *t;
++
++	if (!sel || sel->isfloating || !selmon->lt[selmon->sellt]->arrange)
++		return;
++	if (arg->i > 0)
++		c = nexttiled(sel->next);
++	else
++		for (i = nexttiled(selmon->clients); i && i != sel; i = nexttiled(i->next))
++			c = i;
++	if (!c)
++		return;
++	/* swap the links pointing at them, then their next pointers;
++	 * also right when the two are adjacent */
++	for (ps = &selmon->clients; *ps != sel; ps = &(*ps)->next);
++	for (pc = &selmon->clients; *pc != c; pc = &(*pc)->next);
++	*ps = c;
++	*pc = sel;
++	t = sel->next;
++	sel->next = c->next;
++	c->next = t;
++	arrange(selmon);
++}
++
++/* `move-node-to-workspace N` + `workspace N`: the window goes to the end
++ * of tag N's stack (dwmac binds it at INDEX_BIND_LAST) and we follow it */
++void
++tagview(const Arg *arg)
++{
++	Client *c = selmon->sel;
++
++	if (!c || !(arg->ui & TAGMASK))
++		return;
++	if ((arg->ui & TAGMASK) != selmon->tagset[selmon->seltags]) {
++		detach(c);
++		attachbottom(c);
++	}
++	tag(arg);
++	view(arg);
++}
++
++/* `move-node-to-master`: promote the focused tiled window; unlike zoom()
++ * it does nothing when the window already is the master */
++void
++tomaster(const Arg *arg)
++{
++	Client *c = selmon->sel;
++
++	if (!selmon->lt[selmon->sellt]->arrange || !c || c->isfloating
++	|| c == nexttiled(selmon->clients))
++		return;
++	pop(c);
++}
++
+ void
+ zoom(const Arg *arg)
+ {
+-- 
+2.54.0 (Apple Git-157)
+

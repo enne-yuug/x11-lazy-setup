@@ -1,0 +1,4 @@
+# Upstream source install.sh builds from. KEY=value lines, read (not sourced) by install.sh.
+url=https://git.suckless.org/dmenu
+tag=5.4
+commit=d893c63cdd927c33b9b8c9bc52aaa284199a650a

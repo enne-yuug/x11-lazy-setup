@@ -1,0 +1,313 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: x11-lazy-setup <noreply@localhost>
+Date: Sat, 5 Dec 2026 14:19:28 +0000
+Subject: [PATCH 4/5] bar: sketchybar-style bar
+
+Mirrors ~/.config/sketchybar on the Mac:
+- configurable bar height (sketchybar height=32) and status-side padding
+- only occupied or selected tags are drawn (dwmac persistent workspaces
+  shown as 'focused + occupied'); otherwise tags look like stock dwm: the
+  selected one highlighted the full bar height, urgent ones inverted
+- no layout symbol or window title
+- status text understands a small subset of status2d markup:
+  ^c#rrggbb^ (colour), ^d^ (default colour), ^f<px>^ (forward), so the
+  bar script can colour items (red battery, muted volume) and pad them
+- bigger status buffer for that markup
+- tag clicks use the same geometry as drawing
+---
+ dwm.c | 158 ++++++++++++++++++++++++++++++++++++++++++----------------
+ 1 file changed, 114 insertions(+), 44 deletions(-)
+
+diff --git a/dwm.c b/dwm.c
+index 6ed19a6..6ad48f7 100644
+--- a/dwm.c
++++ b/dwm.c
+@@ -20,6 +20,7 @@
+  *
+  * To understand everything else, start reading main().
+  */
++#include <ctype.h>
+ #include <errno.h>
+ #include <locale.h>
+ #include <signal.h>
+@@ -55,6 +56,7 @@
+ #define HEIGHT(X)               ((X)->h + 2 * (X)->bw)
+ #define TAGMASK                 ((1 << LENGTH(tags)) - 1)
+ #define TEXTW(X)                (drw_fontset_getwidth(drw, (X)) + lrpad)
++#define TAGSHOWN(M,OCC,I)       (((OCC) | (M)->tagset[(M)->seltags]) & 1 << (I))
+ 
+ /* enums */
+ enum { CurNormal, CurResize, CurMove, CurLast }; /* cursor */
+@@ -163,6 +165,7 @@ static void detachstack(Client *c);
+ static Monitor *dirtomon(int dir);
+ static void drawbar(Monitor *m);
+ static void drawbars(void);
++static int drawstatus(int x, int render);
+ static void enternotify(XEvent *e);
+ static void expose(XEvent *e);
+ static void focus(Client *c);
+@@ -183,6 +186,7 @@ static void mappingnotify(XEvent *e);
+ static void maprequest(XEvent *e);
+ static void monocle(Monitor *m);
+ static void motionnotify(XEvent *e);
++static unsigned int occupiedtags(Monitor *m, unsigned int *urg);
+ static void movemouse(const Arg *arg);
+ static Client *nexttiled(Client *c);
+ static void pop(Client *c);
+@@ -226,6 +230,7 @@ static void updatestatus(void);
+ static void updatetitle(Client *c);
+ static void updatewindowtype(Client *c);
+ static void updatewmhints(Client *c);
++static int validhex(const char *s);
+ static void view(const Arg *arg);
+ static void warp(const Client *c);
+ static Client *wintoclient(Window w);
+@@ -237,7 +242,7 @@ static void zoom(const Arg *arg);
+ 
+ /* variables */
+ static const char broken[] = "broken";
+-static char stext[256];
++static char stext[1024];
+ static int screen;
+ static int sw, sh;           /* X display screen geometry width, height */
+ static int bh;               /* bar height */
+@@ -264,6 +269,7 @@ static Atom wmatom[WMLast], netatom[NetLast];
+ static int running = 1;
+ static Cur *cursor[CurLast];
+ static Clr **scheme;
++static Clr *statusscm; /* status text, recoloured by ^c#rrggbb^ */
+ static Display *dpy;
+ static Drw *drw;
+ static Monitor *mons, *selmon;
+@@ -428,7 +434,8 @@ attachstack(Client *c)
+ void
+ buttonpress(XEvent *e)
+ {
+-	unsigned int i, x, click;
++	unsigned int i, click, occ;
++	int x;
+ 	Arg arg = {0};
+ 	Client *c;
+ 	Monitor *m;
+@@ -442,16 +449,19 @@ buttonpress(XEvent *e)
+ 		focus(NULL);
+ 	}
+ 	if (ev->window == selmon->barwin) {
+-		i = x = 0;
+-		do
++		occ = occupiedtags(selmon, NULL);
++		x = 0;
++		for (i = 0; i < LENGTH(tags); i++) {
++			if (!TAGSHOWN(selmon, occ, i))
++				continue;
++			if (ev->x >= x && ev->x < x + (int)TEXTW(tags[i]))
++				break;
+ 			x += TEXTW(tags[i]);
+-		while (ev->x >= x && ++i < LENGTH(tags));
++		}
+ 		if (i < LENGTH(tags)) {
+ 			click = ClkTagBar;
+ 			arg.ui = 1 << i;
+-		} else if (ev->x < x + TEXTW(selmon->ltsymbol))
+-			click = ClkLtSymbol;
+-		else if (ev->x > selmon->ww - (int)TEXTW(stext))
++		} else if (ev->x >= selmon->ww - (int)barpadding - drawstatus(0, 0))
+ 			click = ClkStatusText;
+ 		else
+ 			click = ClkWinTitle;
+@@ -499,6 +509,7 @@ cleanup(void)
+ 	for (i = 0; i < LENGTH(colors); i++)
+ 		drw_scm_free(drw, scheme[i], 3);
+ 	free(scheme);
++	drw_scm_free(drw, statusscm, 3);
+ 	XDestroyWindow(dpy, wmcheckwin);
+ 	drw_free(drw);
+ 	XSync(dpy, False);
+@@ -708,53 +719,33 @@ dirtomon(int dir)
+ void
+ drawbar(Monitor *m)
+ {
+-	int x, w, tw = 0;
+-	int boxs = drw->fonts->h / 9;
+-	int boxw = drw->fonts->h / 6 + 2;
+-	unsigned int i, occ = 0, urg = 0;
+-	Client *c;
++	int x, w;
++	unsigned int i, occ, urg;
+ 
+ 	if (!m->showbar)
+ 		return;
+ 
+-	/* draw status first so it can be overdrawn by tags later */
+-	if (m == selmon) { /* status is only drawn on selected monitor */
+-		drw_setscheme(drw, scheme[SchemeNorm]);
+-		tw = TEXTW(stext) - lrpad + 2; /* 2px right padding */
+-		drw_text(drw, m->ww - tw, 0, tw, bh, 0, stext, 0);
+-	}
++	/* sketchybar-style: one flat bar, workspaces on the left, status
++	 * items on the right, no layout symbol or window title */
++	drw_setscheme(drw, scheme[SchemeNorm]);
++	drw_rect(drw, 0, 0, m->ww, bh, 1, 1);
+ 
+-	for (c = m->clients; c; c = c->next) {
+-		occ |= c->tags;
+-		if (c->isurgent)
+-			urg |= c->tags;
+-	}
++	if (m == selmon) /* status is only drawn on selected monitor */
++		drawstatus(m->ww - barpadding - drawstatus(0, 0), 1);
++
++	/* only occupied or selected tags, like the dwmac workspace items;
++	 * otherwise as stock dwm: the selected tag highlighted the full bar
++	 * height, urgent ones inverted */
++	occ = occupiedtags(m, &urg);
+ 	x = 0;
+ 	for (i = 0; i < LENGTH(tags); i++) {
++		if (!TAGSHOWN(m, occ, i))
++			continue;
+ 		w = TEXTW(tags[i]);
+ 		drw_setscheme(drw, scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeNorm]);
+ 		drw_text(drw, x, 0, w, bh, lrpad / 2, tags[i], urg & 1 << i);
+-		if (occ & 1 << i)
+-			drw_rect(drw, x + boxs, boxs, boxw, boxw,
+-				m == selmon && selmon->sel && selmon->sel->tags & 1 << i,
+-				urg & 1 << i);
+ 		x += w;
+ 	}
+-	w = TEXTW(m->ltsymbol);
+-	drw_setscheme(drw, scheme[SchemeNorm]);
+-	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
+-
+-	if ((w = m->ww - tw - x) > bh) {
+-		if (m->sel) {
+-			drw_setscheme(drw, scheme[m == selmon ? SchemeSel : SchemeNorm]);
+-			drw_text(drw, x, 0, w, bh, lrpad / 2, m->sel->name, 0);
+-			if (m->sel->isfloating)
+-				drw_rect(drw, x + boxs, boxs, boxw, boxw, m->sel->isfixed, 0);
+-		} else {
+-			drw_setscheme(drw, scheme[SchemeNorm]);
+-			drw_rect(drw, x, 0, w, bh, 1, 1);
+-		}
+-	}
+ 	drw_map(drw, m->barwin, 0, 0, m->ww, bh);
+ }
+ 
+@@ -767,6 +758,54 @@ drawbars(void)
+ 		drawbar(m);
+ }
+ 
++/* Draws (render = 1) or just measures (render = 0) the status text set by
++ * the bar script. It may carry a small subset of status2d's markup:
++ *   ^c#rrggbb^  text colour    ^d^  default colour again
++ *   ^f<px>^     move right <px> pixels (item padding)
++ * Returns the width in pixels. */
++int
++drawstatus(int x, int render)
++{
++	char buf[sizeof stext], *p, *seg, *end;
++	int w = 0, n;
++	unsigned int tw;
++
++	memcpy(buf, stext, sizeof buf);
++	if (render)
++		drw_setscheme(drw, scheme[SchemeNorm]);
++	for (p = seg = buf; (p = strchr(p, '^')) && (end = strchr(p + 1, '^')); p = seg = end + 1) {
++		*p = *end = '\0';
++		if ((tw = drw_fontset_getwidth(drw, seg))) {
++			if (render)
++				drw_text(drw, x + w, 0, tw, bh, 0, seg, 0);
++			w += tw;
++		}
++		switch (p[1]) {
++		case 'c':
++			if (render && validhex(p + 2)) {
++				drw_clr_free(drw, &statusscm[ColFg]);
++				drw_clr_create(drw, &statusscm[ColFg], p + 2);
++				drw_setscheme(drw, statusscm);
++			}
++			break;
++		case 'd':
++			if (render)
++				drw_setscheme(drw, scheme[SchemeNorm]);
++			break;
++		case 'f':
++			if ((n = atoi(p + 2)) > 0)
++				w += n;
++			break;
++		}
++	}
++	if ((tw = drw_fontset_getwidth(drw, seg))) {
++		if (render)
++			drw_text(drw, x + w, 0, tw, bh, 0, seg, 0);
++		w += tw;
++	}
++	return w;
++}
++
+ void
+ enternotify(XEvent *e)
+ {
+@@ -1214,6 +1253,22 @@ movemouse(const Arg *arg)
+ 	}
+ }
+ 
++unsigned int
++occupiedtags(Monitor *m, unsigned int *urg)
++{
++	unsigned int occ = 0;
++	Client *c;
++
++	if (urg)
++		*urg = 0;
++	for (c = m->clients; c; c = c->next) {
++		occ |= c->tags;
++		if (urg && c->isurgent)
++			*urg |= c->tags;
++	}
++	return occ;
++}
++
+ Client *
+ nexttiled(Client *c)
+ {
+@@ -1576,7 +1631,7 @@ setup(void)
+ 	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
+ 		die("no fonts could be loaded.");
+ 	lrpad = drw->fonts->h;
+-	bh = drw->fonts->h + 2;
++	bh = MAX(drw->fonts->h + 2, barheight);
+ 	updategeom();
+ 	/* init atoms */
+ 	utf8string = XInternAtom(dpy, "UTF8_STRING", False);
+@@ -1601,6 +1656,7 @@ setup(void)
+ 	scheme = ecalloc(LENGTH(colors), sizeof(Clr *));
+ 	for (i = 0; i < LENGTH(colors); i++)
+ 		scheme[i] = drw_scm_create(drw, colors[i], 3);
++	statusscm = drw_scm_create(drw, colors[SchemeNorm], 3);
+ 	/* init bars */
+ 	updatebars();
+ 	updatestatus();
+@@ -2065,6 +2121,20 @@ updatewmhints(Client *c)
+ 	}
+ }
+ 
++/* "#rrggbb" and nothing else, so bad markup can't make drw_clr_create() die */
++int
++validhex(const char *s)
++{
++	int i;
++
++	if (s[0] != '#')
++		return 0;
++	for (i = 1; i <= 6; i++)
++		if (!isxdigit((unsigned char)s[i]))
++			return 0;
++	return s[7] == '\0';
++}
++
+ void
+ view(const Arg *arg)
+ {
+-- 
+2.54.0 (Apple Git-157)
+

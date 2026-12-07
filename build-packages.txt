@@ -1,0 +1,12 @@
+# Packages needed where dwm, st and dmenu are compiled. In --root mode
+# that is the build host, not the image, so the image doesn't carry a
+# compiler just for this. One per line; '#' starts a comment.
+base-devel
+git
+pkgconf
+ncurses
+libx11
+libxft
+libxinerama
+fontconfig
+freetype2
