@@ -510,7 +510,9 @@ configure() {
 user_tools() {
 	step "User tools (for $TARGET_USER)"
 	local script=$REPO/scripts/nvim-bootstrap.lua
-	local tmp=/tmp/x11-lazy-setup-nvim-bootstrap.lua
+	# not /tmp: arch-chroot mounts an empty tmpfs over the root's /tmp, which
+	# would hide the copy made there from outside
+	local tmp=/var/tmp/x11-lazy-setup-nvim-bootstrap.lua
 
 	info "gitstatusd for the powerlevel10k prompt"
 	as_user "$P10K_DIR/gitstatus/install"
@@ -523,8 +525,12 @@ user_tools() {
 		as_root install -m 644 "$script" "$ROOT$tmp"
 		script=$tmp
 	fi
-	# --cmd: it has to start before init.lua (see the script)
-	if ! as_user nvim --headless --cmd "luafile ${script// /\\ }" </dev/null; then
+	# --cmd: it has to start before init.lua (see the script). If it can't be
+	# loaded, quit: headless nvim would otherwise go on starting up and then
+	# wait forever, as nothing would be left to tell it to exit.
+	# shellcheck disable=SC2016 # $NVIM_BOOTSTRAP is for nvim to expand
+	local load='try | execute "luafile" fnameescape($NVIM_BOOTSTRAP) | catch | echo v:exception .. "\n" | cquit 2 | endtry'
+	if ! as_user env NVIM_BOOTSTRAP="$script" nvim --headless --cmd "$load" </dev/null; then
 		[[ -z $ROOT ]] || as_root rm -f "$ROOT$tmp"
 		die "nvim bootstrap failed (see above); re-run, or skip it with --no-user-tools"
 	fi
