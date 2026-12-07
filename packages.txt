@@ -38,6 +38,7 @@ networkmanager
 # --- desktop
 firefox
 brightnessctl
+feh                 # sets the wallpaper (~/.xinitrc)
 
 # --- shell (the Mac's zsh setup; powerlevel10k is fetched by install.sh)
 zsh
