@@ -1,0 +1,72 @@
+# Runtime packages (pacman) for the machine or image that runs the desktop.
+# One per line; '#' starts a comment. Build-only tools: build-packages.txt.
+
+# --- X11 + the suckless trio's runtime libraries (dwm/st/dmenu are built from src/)
+xorg-server
+xorg-xinit
+xorg-xrandr
+xorg-xinput
+xorg-xset
+xorg-xsetroot
+xorg-setxkbmap
+xorg-xrdb
+xf86-input-libinput
+libx11
+libxft
+libxinerama
+fontconfig
+freetype2
+xdotool
+xclip
+scrot
+
+# --- fonts: GoMono Nerd Font is the Mac's terminal/bar font
+ttf-go-nerd
+noto-fonts
+noto-fonts-emoji
+
+# --- audio: pipewire; wpctl/pactl drive the volume keys and the bar
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+libpulse
+
+# --- network
+networkmanager
+
+# --- desktop
+firefox
+brightnessctl
+
+# --- shell (the Mac's zsh setup; powerlevel10k is fetched by install.sh)
+zsh
+zsh-autosuggestions
+zsh-syntax-highlighting
+zsh-completions
+
+# --- neovim + what LazyVim and its extras call out to
+neovim
+git
+ripgrep
+fd
+fzf
+lazygit
+curl
+unzip
+gzip
+tar
+tree-sitter-cli
+gcc
+make
+
+# --- Mason (LSP servers are installed per user by install.sh)
+nodejs
+npm
+python
+
+# --- Python REPL workflow (<leader>r, .ipynb, DataFrame -> VisiData);
+#     jupytext isn't in the repos, install.sh adds it with `uv tool`
+uv
+ipython
+visidata
