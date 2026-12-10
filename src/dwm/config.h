@@ -63,6 +63,11 @@ static char dmenumon[2] = "0"; /* component of dmenucmd, manipulated in spawn() 
 /* fonts and colours come from dmenu's own config.h; -i: case-insensitive like Spotlight */
 static const char *dmenucmd[] = { "dmenu_run", "-i", "-m", dmenumon, NULL };
 static const char *termcmd[]  = { "st", NULL };
+/* Super+B / Super+E (dwmac cmd-b / cmd-e): Firefox, and the file manager:
+ * Dolphin on an installed system, Thunar in the live image (image/build.sh
+ * installs it with --live, which leaves Dolphin out) */
+static const char *browsercmd[] = { "firefox", NULL };
+#define FILESCMD SHCMD("command -v dolphin >/dev/null && exec dolphin || exec thunar")
 
 /* media keys: on the Mac the OS handles these, here we do; the bar picks up
  * volume changes on its own (pactl subscribe in dwm-status) */
@@ -81,6 +86,9 @@ static const Key keys[] = {
 	/* ---- dwmac.toml [mode.main.binding], one for one ---- */
 	/* cmd-enter: terminal */
 	{ MODKEY,                       XK_Return, spawn,          {.v = termcmd } },
+	/* cmd-b / cmd-e: Firefox / file manager, a new window here */
+	{ MODKEY,                       XK_b,      spawn,          {.v = browsercmd } },
+	{ MODKEY,                       XK_e,      spawn,          FILESCMD },
 	/* cmd-q: close focused window */
 	{ MODKEY,                       XK_q,      killclient,     {0} },
 	/* cmd-j / cmd-k: focus next / prev (no wrap-around) */
