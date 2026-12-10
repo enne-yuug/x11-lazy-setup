@@ -39,6 +39,7 @@ networkmanager
 firefox
 brightnessctl
 feh                 # sets the wallpaper (~/.xinitrc)
+papirus-icon-theme  # the file manager's icons (Dolphin on disk, Thunar on the ISO)
 
 # --- shell (the Mac's zsh setup; powerlevel10k is fetched by install.sh)
 zsh

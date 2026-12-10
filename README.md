@@ -38,6 +38,7 @@ this repo.
     --root DIR     install into a target root instead (see below); needs --user
     --user NAME    whose home to set up (default: you)
     --copy         copy configs instead of symlinking
+    --live         for the live ISO: leave out disk-packages.txt (Dolphin)
     --no-packages / --no-build / --no-config / --no-user-tools
                    skip a step
 ```
@@ -89,11 +90,39 @@ section. They go into the image only, not onto machines set up with
 add a line there and rebuild; `build.sh` checks every name with `pacman -Si`
 before it starts.
 
+`presale-test` (in `/usr/local/bin` on the ISO only) runs the checks from the
+Laptop Test Guide that a script can do, using the same numbers as the Laptop
+Test Report:
+
+```sh
+presale-test              # everything, in order (about an hour with the 10 min load)
+presale-test 5 7.3 B4     # just these sections / items
+presale-test --quick      # skip the long waits (idle, 10 min load, glmark2)
+presale-test summary      # print the results again
+presale-test --list       # what can be run
+```
+
+It reads what it can on its own: dmidecode, the EDID, battery sysfs, SMART,
+sensors, the key and pointer events (straight from evdev, so Fn keys the
+desktop never sees still show up), the mic level, USB and video hot-plug, and
+sleep counts. For the rest it sets things up, tells you what to do (plug this
+in, look at that) and asks y/n. At the end it prints A1–A14, B1–B14 and every
+numbered row with ✓, ✗ plus a short note, N/A or "by hand", in report order,
+for you to copy onto the paper report. Lines marked INTERNAL (Lane A, wipe
+commands) stay off it. Results are kept in `/tmp/presale-test` (RAM) only, so
+re-running one section keeps the others; nothing is written to a disk, and the
+wipe in 10.4 is printed, never run. The same file is in both lazy-setup repos.
+
+Super+E opens Thunar on the ISO (`image/live-packages.txt`). Installs on disk get
+Dolphin instead (`disk-packages.txt`); `build.sh` passes `--live` so the ISO stays
+small and has no KDE libraries.
+
 How it's built:
 - It starts from archiso's `releng` profile, for the boot loaders, firmware and live tools.
 - It swaps releng's systemd-networkd/iwd for NetworkManager and the root autologin for `live`.
-- It fills the root with `install.sh --root` before `mkarchiso` packs it.
-- It adds `image/test-packages.txt` to the profile's package list and enables
+- It fills the root with `install.sh --root --live` and installs `image/presale-test`
+  before `mkarchiso` packs it.
+- It adds `image/test-packages.txt` and `image/live-packages.txt` to the profile's package list and enables
   `bluetooth.service` and `pcscd.socket`.
 
 The build takes several GB of scratch space in `/var/tmp` and wipes it before
@@ -106,6 +135,8 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | dwmac (`~/.config/dwmac/dwmac.toml`) | dwm 6.8 + `src/dwm/patches` | Same keys with Super for Cmd. Same layout: master 70%, new windows at the bottom of the stack, 15px gaps, 5px border, the pointer follows focus. |
 | sketchybar | the dwm bar + `~/.local/bin/dwm-status` | 32px, Monokai. Left: only occupied workspaces, the focused one highlighted green the full height of the bar (stock dwm style). Right: VOLUME, BATTERY, DATE, TIME with the same colours (red when muted or ≤20%, yellow "+" on AC power). Volume updates the moment it changes. |
 | Ghostty | st 0.9.3 + `src/st/patches` | GoMono Nerd Font, the Monokai palette, orange cursor, 20/10px padding, 5000 lines of scrollback (Shift+PgUp/PgDn, mouse wheel), Ctrl+=/−/0 zoom, Shift+Enter sends `ESC CR` like your Ghostty keybind, `COLORTERM=truecolor`. |
+| Firefox | Firefox | Super+B opens a new window on this workspace, like Cmd+B in dwmac. Links and "show in folder" go to Firefox and the file manager (`system/etc/xdg/mimeapps.list`). |
+| Finder | Dolphin (installed) / Thunar (live ISO) | Super+E, like Cmd+E in dwmac. Tabs and split view (Dolphin F3, Thunar F3 too). Both follow the Monokai colours: `system/etc/xdg/kdeglobals` for Dolphin, `home/.config/gtk-3.0/gtk.css` for Thunar. |
 | Spotlight | dmenu | Super+Space. The same colours, 32px tall. |
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
@@ -120,6 +151,8 @@ Super is the Mac's Cmd.
 | Keys | Action | From |
 |---|---|---|
 | Super+Return | terminal (st) | dwmac |
+| Super+B | new Firefox window | dwmac (Cmd+B) |
+| Super+E | file manager: Dolphin, or Thunar on the live ISO | dwmac (Cmd+E opens Finder) |
 | Super+Q | close window | dwmac |
 | Super+J / K | focus next / previous (no wrap) | dwmac |
 | Super+H / L | master area −5% / +5% | dwmac |
@@ -161,14 +194,19 @@ In st: Shift+PgUp/PgDn scroll, Ctrl+= / Ctrl+− / Ctrl+0 zoom, Ctrl+Shift+C/V c
 ```
 install.sh                  the only entry point
 packages.txt                pacman packages for the desktop
+disk-packages.txt           Dolphin and its KDE styling (not on the live ISO)
 build-packages.txt          what building dwm/st/dmenu needs
 src/{dwm,st,dmenu}/         PIN (upstream url, tag, commit), patches/*.diff, config.h
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
 home/                       mirrors $HOME: .xinitrc, .zprofile, .zshrc, .p10k.zsh,
-                            .config/nvim, .local/bin/dwm-status
-system/                     mirrors /: X input config, the wallpaper
+                            .config/nvim, .config/gtk-{3,4}.0 (Thunar's colours),
+                            .local/bin/dwm-status
+system/                     mirrors /: X input config, the wallpaper,
+                            etc/xdg/kdeglobals (Dolphin's colours), mimeapps.list
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 image/build.sh              live ISO (archiso releng + install.sh --root)
 image/test-packages.txt     laptop test tools, live ISO only
+image/live-packages.txt     Thunar, live ISO only
+image/presale-test          the laptop test script, live ISO only
 out/                        built ISOs (git-ignored)
 ```

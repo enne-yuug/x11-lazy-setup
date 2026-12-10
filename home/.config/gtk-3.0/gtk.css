@@ -1,0 +1,127 @@
+/* ~/.config/gtk-3.0/gtk.css: GTK3 apps in the desktop's Monokai, mainly
+ * Thunar (Super+E on the live image; installed systems use Dolphin, styled
+ * by /etc/xdg/kdeglobals). The same colours as st, dmenu and the bar. No
+ * compositor here, so everything is opaque. */
+
+@define-color lazy_bg      #272822;
+@define-color lazy_view    #272822;
+@define-color lazy_bg_alt  #383934;
+@define-color lazy_fg      #F8F8F2;
+@define-color lazy_fg_dim  #90908a;
+@define-color lazy_sel     #28C840;
+@define-color lazy_sel_fg  #272822;
+
+/* Adwaita-dark (settings.ini) with these colours over the parts Thunar shows:
+ * the file view, side pane, toolbar, path bar, tabs, menus and selection.
+ * Everything else keeps Adwaita-dark's look. */
+
+window.background,
+.thunar {
+	background-color: @lazy_bg;
+	color: @lazy_fg;
+}
+
+/* the file view (icons, list, compact) and the side pane */
+.view,
+iconview,
+treeview.view,
+.sidebar,
+placessidebar list,
+.thunar scrolledwindow {
+	background-color: @lazy_view;
+	color: @lazy_fg;
+}
+treeview.view header button {
+	background: @lazy_bg_alt;
+	color: @lazy_fg_dim;
+	border-color: @lazy_bg;
+}
+.view:selected,
+iconview:selected,
+treeview.view:selected,
+.sidebar row:selected,
+placessidebar row:selected,
+*:selected {
+	background-color: @lazy_sel;
+	color: @lazy_sel_fg;
+}
+.view:hover:not(:selected),
+.sidebar row:hover:not(:selected),
+placessidebar row:hover:not(:selected) {
+	background-color: @lazy_bg_alt;
+}
+rubberband,
+.rubberband {
+	border: 1px solid @lazy_sel;
+	background-color: alpha(@lazy_sel, 0.25);
+}
+
+/* menu bar, toolbar, path bar, location entry, status bar: see-through onto
+ * the window's background, so a translucent window stays evenly so */
+menubar,
+toolbar,
+.toolbar,
+.primary-toolbar,
+statusbar {
+	background: transparent;
+	color: @lazy_fg;
+	border-color: @lazy_bg_alt;
+}
+statusbar {
+	color: @lazy_fg_dim;
+}
+.path-bar button,
+toolbar button {
+	background: transparent;
+	color: @lazy_fg;
+	border-color: transparent;
+	box-shadow: none;
+}
+.path-bar button:checked,
+.path-bar button:hover,
+toolbar button:hover {
+	background: @lazy_bg_alt;
+}
+entry {
+	background-color: @lazy_bg_alt;
+	color: @lazy_fg;
+	caret-color: @lazy_sel;
+	border-color: @lazy_bg_alt;
+}
+entry:focus {
+	border-color: @lazy_sel;
+	box-shadow: inset 0 0 0 1px @lazy_sel;
+}
+
+/* tabs: the open one underlined in the accent, like the selected workspace */
+notebook > header {
+	background-color: transparent;
+	border-color: @lazy_bg_alt;
+}
+notebook > header tab {
+	color: @lazy_fg_dim;
+}
+notebook > header tab:checked {
+	color: @lazy_fg;
+	box-shadow: inset 0 -3px @lazy_sel;
+}
+
+/* split view (F3): the divider */
+paned > separator {
+	background-color: @lazy_bg_alt;
+}
+
+/* menus and popovers */
+menu,
+.menu,
+.context-menu,
+popover,
+popover.background {
+	background-color: @lazy_bg_alt;
+	color: @lazy_fg;
+}
+menu menuitem:hover,
+.menu menuitem:hover {
+	background-color: @lazy_sel;
+	color: @lazy_sel_fg;
+}
