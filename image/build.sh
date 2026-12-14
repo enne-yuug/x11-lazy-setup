@@ -4,7 +4,8 @@
 # sets up, nvim's plugins and language servers included, so it works offline.
 # It also carries the laptop test tools in image/test-packages.txt (image only),
 # with Bluetooth and the smart card daemon enabled, the test script
-# image/presale-test (as `presale-test`), and Thunar from
+# image/presale-test (as `presale-test`) with the fillable Laptop Test Report
+# it fills in (image/report-fillable.pdf), and Thunar from
 # image/live-packages.txt in place of the installed systems' Dolphin.
 #
 #   sudo ./image/build.sh                               # ISO in ./out/
@@ -87,6 +88,7 @@ done
 [[ -f $TEST_PKGS ]] || die "missing $TEST_PKGS"
 [[ -f $LIVE_PKGS ]] || die "missing $LIVE_PKGS"
 [[ -f $REPO/image/presale-test ]] || die "missing $REPO/image/presale-test"
+[[ -f $REPO/image/report-fillable.pdf ]] || die "missing $REPO/image/report-fillable.pdf"
 [[ $WORK == /?* && $WORK != *..* ]] || die "--work must be an absolute path"
 WORK=${WORK%/}
 mkdir -p "$OUT"
@@ -198,6 +200,8 @@ step "Root: install.sh --root"
 # the test script (image only, like its tools); install keeps the x bit
 # that the profile overlay would lose
 install -D -m 755 "$REPO/image/presale-test" "$ROOTFS/usr/local/bin/presale-test"
+# the Laptop Test Report (fillable) that `presale-test pdf` fills in
+install -D -m 644 "$REPO/image/report-fillable.pdf" "$ROOTFS/usr/local/share/presale-test/report-fillable.pdf"
 
 # download caches; what was installed from them stays
 rm -rf "$ROOTFS$HOME_IN/.npm" "$ROOTFS$HOME_IN/.cache/uv"

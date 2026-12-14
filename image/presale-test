@@ -5,17 +5,26 @@ Runs on the live image (x11-lazy-setup or wayland-lazy-setup, identical file
 in both) as user "live"; root-only steps go through `sudo -n`. It measures
 what it can, sets up and times what needs a person (plug this in, look at
 that) and asks y/n, then prints a summary in the Laptop Test Report's order
-(A, B, 1-15) to copy onto the paper report. Nothing is written to any disk:
-results are kept in /tmp/presale-test (RAM) only so that `presale-test
-summary` can reprint them and re-running one section keeps the others.
+(A, B, 1-15) to copy onto the paper report. Results are kept in
+/tmp/presale-test (RAM) only so that `presale-test summary` can reprint them
+and re-running one section keeps the others. The only thing ever written to a
+disk is the filled-in report, saved at the end of every run that finishes
+(and by `presale-test pdf`), and only onto a second USB stick (never the boot
+stick or an internal drive) or a folder you name.
 
   presale-test                 everything, in the order the Guide works
   presale-test 5 7.3 B4        chosen sections / items (A, B, 1-15)
   presale-test summary         print the results so far again
+  presale-test pdf             fill in the Laptop Test Report (fillable) with
+                               the results and save it as SERIAL.pdf in
+                               "Test Reports" on a second USB stick (every
+                               run that finishes does this at the end)
+  presale-test pdf DIR         ... or save it in DIR instead
   presale-test --list          what can be run
   presale-test --quick         skip the long waits (idle 5 min, 10 min
                                load, glmark2, cool-down)
   presale-test --reset         forget this boot's results
+  presale-test --no-pdf        don't save the filled-in report at the end
 
 Marks: ✓ passed, ✗ fault (with a note for the Notes column), N/A not
 fitted (found automatically), "by hand" = the Guide's own steps. Lines marked
@@ -2081,6 +2090,280 @@ def sec_15():
             mark("15.6", "fail", f"{driver} needs proprietary firmware: fit an ath9k card (AR9462 / AR5B22)")
 
 
+# ------------------------------------------------------------ the filled-in report (pdf)
+
+# "Laptop Test Report (fillable).pdf", the very file (image/report-fillable.pdf,
+# copied unchanged): installed by image/build.sh, or next to this script when
+# it's run from the repo. Only its field values are set; the copy keeps its
+# pages, fields and tick-box looks as they are.
+REPORT_PDFS = ("/usr/local/share/presale-test/report-fillable.pdf",
+               os.path.join(os.path.dirname(os.path.realpath(__file__)), "report-fillable.pdf"))
+REPORT_DIR = "Test Reports"  # folder on the report stick
+# A and B items -> the form's field names; A10, A11, A13 and B8 stay by hand
+PDF_DETAILS = {"A1": "Make and model", "A2": "Machine type", "A3": "serial", "A4": "Processor",
+               "A5": "Memory RAM", "A6": "Storage", "A7": "Screen", "A8": "Graphics",
+               "A9": "Wi-Fi - Bluetooth card", "A12": "Firmware version", "A14": "Date tested"}
+PDF_MEASURES = {"B1": "Battery health", "B2": "Battery charge cycles",
+                "B3": "Second battery health if fitted", "B4": "Battery runtime, light use est-",
+                "B5": "Drive power-on hours", "B6": "Drive life used", "B7": "Drive read speed",
+                "B9": "CPU temperature at idle", "B10": "CPU peak temp, 10 min full load",
+                "B11": "CPU clock speed held under load", "B12": "Graphics score glmark2",
+                "B13": "Wi-Fi download - upload", "B14": "Ethernet link speed"}
+PDF_BOX = {"pass": "Pass", "fail": "Fault", "na": "N-A"}  # "hand" rows stay blank
+PDF_NOTE_LINES = [f"Notes and faults line {i}" for i in range(1, 6)]
+PDF_SIZES = (9, 8.5, 8, 7.5, 7, 6.5, 6)  # largest that fits the box
+STICK_FS = ("vfat", "exfat", "ntfs", "ext4", "ext3", "ext2", "btrfs", "xfs")
+
+
+def pdf_detail(key, v):
+    """A value as it goes on the buyer's report: no hints meant for the bench."""
+    v = str(v)
+    if key == "A7":
+        v = v.split("  (")[0]  # "(panel ...: look up IPS/TN)"
+    if key == "A9":
+        v = re.sub(r" \([^()]*\)( \+ Bluetooth)?$", r"\1", v)  # the driver
+    v = re.sub(r"\b(Corporation|Corp\.|Inc\.|Co\., Ltd\.)\s*", "", v)
+    return re.sub(r"\s+", " ", v).strip()
+
+
+def pdf_note(item, m):
+    if item == "4.1" and m["r"] == "pass":
+        return ""  # BAT0, BAT1: means nothing to a buyer
+    return m.get("note", "").replace(" (the boot stick's port counted)", "")
+
+
+def text_fits(text, width, size):
+    import pymupdf
+    return pymupdf.get_text_length(text, fontname="helv", fontsize=size) <= width
+
+
+def fit_size(text, width):
+    """The largest size in PDF_SIZES that fits, or None."""
+    return next((s for s in PDF_SIZES if text_fits(text, width, s)), None)
+
+
+def wrap(text, width, size):
+    lines, cur = [], ""
+    for word in text.split():
+        trial = f"{cur} {word}".strip()
+        if cur and not text_fits(trial, width, size):
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    return lines + ([cur] if cur else [])
+
+
+def set_text(w, text):
+    """Fill a text field, shrinking the text to fit; False if it can't."""
+    width = w.rect.width - 4
+    size = fit_size(text, width)
+    if size is None:
+        return False
+    w.field_value = text
+    w.text_font = "Helv"
+    w.text_fontsize = size
+    w.update()
+    return True
+
+
+def tick(doc, w):
+    """Tick a box keeping its own look (✓ for Pass, ✗ for Fault): no new appearance."""
+    doc.xref_set_key(w.xref, "V", "/Yes")
+    doc.xref_set_key(w.xref, "AS", "/Yes")
+
+
+def fill_report(path_out):
+    """Write the filled-in report to path_out; (fields filled, rows ticked, notes moved)."""
+    import pymupdf
+    src = next((p for p in REPORT_PDFS if os.path.exists(p)), None)
+    if not src:
+        sys.exit("presale-test: the blank report isn't on this image (" + REPORT_PDFS[0] + ")")
+    doc = pymupdf.open(src)
+    widgets, pages = {}, list(doc)  # pages kept: a widget needs its page alive
+    kids = {}  # parent field xref: the widgets on the pages that belong to it
+    for page in pages:
+        for w in page.widgets():
+            widgets.setdefault(w.field_name, []).append(w)
+            parent = doc.xref_get_key(w.xref, "Parent")
+            if parent[0] == "xref":
+                kids.setdefault(int(parent[1].split()[0]), []).append(w.xref)
+    # the serial field (one field, a box on every page) must list the boxes on
+    # the pages; saving the PDF in Preview once left it listing stale copies
+    # (fixed in the file since), so make sure of it here
+    for parent, xrefs in kids.items():
+        doc.xref_set_key(parent, "Kids", "[" + " ".join(f"{x} 0 R" for x in xrefs) + "]")
+    texts = {}
+    for key, field in PDF_DETAILS.items():
+        if S["details"].get(key):
+            texts[field] = pdf_detail(key, S["details"][key])
+    for key, field in PDF_MEASURES.items():
+        if S["measures"].get(key) is not None:
+            texts[field] = str(S["measures"][key])
+    ticked, overflow = 0, []
+    for item, m in S["marks"].items():
+        box = PDF_BOX.get(m["r"])
+        if not box:
+            continue
+        name = item.replace(".", "-")
+        for w in widgets.get(f"{name} - {box}", []):
+            tick(doc, w)
+        ticked += 1
+        note = pdf_note(item, m)
+        if note:
+            cells = widgets.get(f"{name} - Notes", [])
+            if cells and fit_size(note, cells[0].rect.width - 4):
+                texts[f"{name} - Notes"] = note
+            else:
+                texts[f"{name} - Notes"] = "see notes, page 4"
+                overflow.append(f"{item}: {note}")
+    filled = 0
+    for field, text in texts.items():
+        for w in widgets.get(field, []):  # serial: one field on every page
+            if not set_text(w, text):
+                cut = text
+                while cut and not set_text(w, cut + "…"):
+                    cut = cut[:-1]
+        filled += 1
+    if overflow:
+        lines = widgets.get(PDF_NOTE_LINES[0], [])
+        width = lines[0].rect.width - 4 if lines else 500
+        wrapped = [l for note in overflow for l in wrap(note, width, 9)]
+        if len(wrapped) > len(PDF_NOTE_LINES):
+            wrapped = wrapped[:len(PDF_NOTE_LINES)]
+            wrapped[-1] += " …"
+        for field, text in zip(PDF_NOTE_LINES, wrapped):
+            for w in widgets.get(field, []):
+                set_text(w, text)
+    # every box and value now has its look in the file: tell viewers to use
+    # those, or some (MuPDF, ...) redraw the ✗ column's crosses as ticks
+    form = doc.xref_get_key(doc.pdf_catalog(), "AcroForm")
+    if form[0] == "xref":
+        doc.xref_set_key(int(form[1].split()[0]), "NeedAppearances", "false")
+    doc.save(path_out, garbage=3, deflate=True)
+    doc.close()
+    return filled, ticked, len(overflow)
+
+
+def boot_label():
+    m = re.search(r"archisolabel=(\S+)", read("/proc/cmdline", "") or "")
+    return m.group(1) if m else None
+
+
+def report_sticks():
+    """[(disk, partition)] USB sticks the report can go on: never the boot stick."""
+    try:
+        data = json.loads(out(["lsblk", "-J", "-o",
+                               "NAME,PATH,TRAN,TYPE,LABEL,FSTYPE,MOUNTPOINTS,SIZE,VENDOR,MODEL"]))
+    except ValueError:
+        return []
+    boot = {"Ventoy", "VTOYEFI", boot_label()}
+
+    def walk(n):
+        yield n
+        for ch in n.get("children") or []:
+            yield from walk(ch)
+    found = []
+    for disk in data.get("blockdevices", []):
+        if disk.get("type") != "disk" or disk.get("tran") != "usb":
+            continue
+        nodes = list(walk(disk))
+        if any(n.get("label") in boot or n.get("name") == "ventoy"
+               or any((mp or "").startswith("/run/archiso") for mp in n.get("mountpoints") or [])
+               for n in nodes):
+            continue  # the stick this was booted from
+        parts = [n for n in nodes if n.get("fstype") in STICK_FS]
+        if parts:
+            found.append((disk, parts[0]))
+    return found
+
+
+def stick_name(disk, part):
+    what = " ".join(x for x in ((disk.get("vendor") or "").strip(), (disk.get("model") or "").strip()) if x)
+    return f"{part['path']} {part.get('label') or ''} ({what or 'USB stick'}, {disk.get('size')}, " \
+           f"{part['fstype']})".replace("  ", " ")
+
+
+def choose_stick(wait=True):
+    sticks = report_sticks()
+    if not sticks:
+        info("no second USB stick found (the boot stick is never used)")
+        if not wait:
+            return None
+        wait_for(lambda: bool(report_sticks()), 90, "Plug in the report stick (FAT32 or exFAT)")
+        time.sleep(2)  # let udev finish
+        sticks = report_sticks()
+    if not sticks:
+        return None
+    if len(sticks) == 1:
+        return sticks[0][1], stick_name(*sticks[0])
+    for i, s in enumerate(sticks):
+        say(f"   {i + 1}. {stick_name(*s)}")
+    n = ask_number("Which one?", 1)
+    return (sticks[n - 1][1], stick_name(*sticks[n - 1])) if 1 <= n <= len(sticks) else None
+
+
+def save_pdf(target_dir=None, wait=True):
+    """Fill in the report and save it. wait=False (a re-run of some sections):
+    don't wait for a stick, and keep an earlier boot's report unless told."""
+    head("Filled-in Laptop Test Report")
+    try:
+        import pymupdf  # noqa: F401
+    except ImportError:
+        sys.exit("presale-test: python-pymupdf isn't installed (image/test-packages.txt)")
+    serial = re.sub(r"[^A-Za-z0-9._-]", "", S["details"].get("A3") or "")
+    if not S["details"]:
+        info("no laptop details yet: reading section A first")
+        sec_A()
+        serial = re.sub(r"[^A-Za-z0-9._-]", "", S["details"].get("A3") or "")
+    name = (serial or "no-serial-" + datetime.now().strftime("%Y%m%d-%H%M")) + ".pdf"
+    tmp = os.path.join(STATE_DIR, name)
+    filled, ticked, moved = fill_report(tmp)
+    info(f"{filled} fields and {ticked} rows filled in"
+         + (f"; {moved} long note{'s' if moved > 1 else ''} moved to the notes on page 4" if moved else ""))
+    if target_dir:
+        os.makedirs(target_dir, exist_ok=True)
+        dest = os.path.join(target_dir, name)
+        shutil.copyfile(tmp, dest)
+        say(f"   saved {dest}")
+        return
+    chosen = choose_stick(wait)
+    if not chosen:
+        say(f"   no stick: the report is in {tmp} until reboot (`presale-test pdf` again to save it)")
+        return
+    part, label = chosen
+    mounted = [mp for mp in part.get("mountpoints") or [] if mp]
+    mnt, ours = (mounted[0], False) if mounted else (os.path.join(STATE_DIR, "stick"), True)
+    if ours:
+        os.makedirs(mnt, exist_ok=True)
+        fs = ["-t", "ntfs3"] if part["fstype"] == "ntfs" else []
+        rc, o = run(["mount"] + fs + [part["path"], mnt], root=True)
+        if rc != 0:
+            say(f"   couldn't mount {label}: {o.strip()}")
+            say(f"   the report is in {tmp} until reboot")
+            return
+    try:
+        dest = os.path.join(mnt, REPORT_DIR, name)
+        # replaced without asking if this boot saved it (the same test, with
+        # newer results); one from an earlier boot is asked about first
+        if run(["test", "-e", dest], root=True)[0] == 0 and name not in S.get("saved", []) \
+                and not ask(f"{REPORT_DIR}/{name} is there from an earlier test. Replace it?", wait):
+            say(f"   not saved; the report is in {tmp} until reboot")
+            return
+        rc, o = run(["install", "-D", "-m", "644", tmp, dest], root=True)
+        run(["sync"])
+        if rc == 0:
+            S.setdefault("saved", []).append(name)
+            save()
+            say(f"   saved {REPORT_DIR}/{name} on {label}")
+        else:
+            say(f"   couldn't write to {label}: {o.strip()} (the report is in {tmp} until reboot)")
+    finally:
+        rc = run(["umount", mnt], root=True)[0]  # ours, or one Thunar mounted
+        say("   safe to unplug the stick" if rc == 0 else
+            "   still mounted: eject it in Thunar before unplugging")
+
+
 # ------------------------------------------------------------ order and summary
 
 RUNNERS = [("A", sec_A), ("2", sec_2), ("3", sec_3), ("4", sec_4), ("5", sec_5), ("6", sec_6),
@@ -2156,10 +2439,13 @@ def summary():
     say(f"\n   {count['pass']} ✓   {count['fail']} ✗   {count['na']} N/A   "
         f"{count['hand']} by hand   {count['']} not run yet"
         + ("   (`presale-test` runs the rest)" if count[""] else ""))
+    say(c("2", "   `presale-test pdf` saves the filled-in report on a second USB stick again"))
 
 
 def list_targets():
     say("Sections and items (presale-test 5 7.3 B4 runs just those):")
+    say("   pdf      fill in the Laptop Test Report and save it on a second USB stick")
+    say("   pdf DIR  ... or in DIR")
     say("   A        laptop details A1-A14 (automatic)")
     for k, label, _ in MEASUREMENTS:
         say(f"   {k:<8} {label} (with {'11' if k == 'B9' else B_HOME[k]})")
@@ -2176,10 +2462,11 @@ def main():
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # `presale-test summary | less` and quit
     ap = argparse.ArgumentParser(prog="presale-test", description="Laptop Test Guide v3 checks, "
                                  "printed for the Laptop Test Report.")
-    ap.add_argument("targets", nargs="*", help="sections (5), items (7.3, B4), or 'summary'")
+    ap.add_argument("targets", nargs="*", help="sections (5), items (7.3, B4), 'summary', or 'pdf [DIR]'")
     ap.add_argument("--list", action="store_true", help="list the sections and items")
     ap.add_argument("--quick", action="store_true", help="skip the long waits")
     ap.add_argument("--reset", action="store_true", help="forget this boot's results")
+    ap.add_argument("--no-pdf", action="store_true", help="don't save the filled-in report at the end")
     a = ap.parse_args()
     if a.list:
         return list_targets()
@@ -2192,24 +2479,32 @@ def main():
     load()
     if a.targets == ["summary"]:
         return summary()
+    if a.targets[:1] == ["pdf"] and len(a.targets) > 2:
+        sys.exit("presale-test: pdf takes at most one folder")
     QUICK = a.quick
-    WANT = parse_targets(a.targets) if a.targets else None
+    WANT = parse_targets(a.targets) if a.targets and a.targets[0] != "pdf" else None
     if os.geteuid() != 0 and run(["sudo", "-n", "true"], check_tool=False)[0] != 0:
         sys.exit("presale-test needs passwordless sudo (the live image's user has it)")
+    if a.targets[:1] == ["pdf"]:
+        return save_pdf(a.targets[1] if len(a.targets) > 1 else None)
     say(c("1", f"presale-test on {'Wayland' if WAYLAND else 'X11'}: "
           f"{'everything' if WANT is None else ' '.join(a.targets)}"
           + (" (quick)" if QUICK else "")))
     if WANT is None:
         info("by hand first: C, 1 and 2 (BIOS), Memtest86+ (3.3, B8); 13 and 14 at the end")
+    finished = False
     try:
         for sec, fn in RUNNERS:
             if WANT is None or sec in WANT or any(w.split(".")[0] == sec for w in WANT) \
                     or (sec == "11" and "B9" in WANT):
                 fn()
+        finished = True
     except KeyboardInterrupt:
         print()
         info("stopped; results so far are kept")
     summary()
+    if finished and not a.no_pdf:
+        save_pdf(wait=WANT is None)  # a full run waits for the stick; a re-run doesn't
 
 
 if __name__ == "__main__":

@@ -100,6 +100,8 @@ presale-test 5 7.3 B4     # just these sections / items
 presale-test --quick      # skip the long waits (idle, 10 min load, glmark2)
 presale-test summary      # print the results again
 presale-test --list       # what can be run
+presale-test pdf          # save the filled-in report on a second USB stick again
+presale-test 5 --no-pdf   # a run that doesn't save the report at the end
 ```
 
 It reads what it can on its own: dmidecode, the EDID, battery sysfs, SMART,
@@ -110,8 +112,29 @@ in, look at that) and asks y/n. At the end it prints A1–A14, B1–B14 and ever
 numbered row with ✓, ✗ plus a short note, N/A or "by hand", in report order,
 for you to copy onto the paper report. Lines marked INTERNAL (Lane A, wipe
 commands) stay off it. Results are kept in `/tmp/presale-test` (RAM) only, so
-re-running one section keeps the others; nothing is written to a disk, and the
-wipe in 10.4 is printed, never run. The same file is in both lazy-setup repos.
+re-running one section keeps the others, and the wipe in 10.4 is printed,
+never run.
+
+At the end of every run that finishes (not one stopped with Ctrl+C, and not
+with `--no-pdf`), it fills the same results into the Laptop Test Report itself
+and saves it; `presale-test pdf` does just that step.
+`image/report-fillable.pdf` is the same file as `Laptop Test Report
+(fillable).pdf` on the Desktop, and the script only sets its field values. That
+is A1–A9, A12, A14 (the serial also goes in every page's footer), B1–B7,
+B9–B14, and a ✓, ✗ or N/A with its note on every row the script marked; a note
+too long for its cell goes in "Notes and any faults found" on page 4.
+Everything by hand (A10, A11, A13, B8, C, sections 1, 2, 13, 14, the sign-off)
+is left blank to finish on the Mac. It saves the copy as `Test
+Reports/SERIAL.pdf` on a second USB stick (FAT32 or exFAT), never on the boot
+stick or an internal drive, and unmounts it when done. A full run waits for the
+stick if it isn't in; a re-run of some sections doesn't (then `presale-test
+pdf` saves it later). The same boot's report is replaced without asking; one
+from an earlier boot is asked about first (default yes after a full run, no
+after a re-run, so a partial re-run can't overwrite a full report by accident).
+`presale-test pdf DIR` saves it in DIR instead. This is the only thing the
+script writes to a disk. If the report is changed, copy the new fillable PDF
+over `image/report-fillable.pdf` and rebuild. The same file is in both
+lazy-setup repos.
 
 Super+E opens Thunar on the ISO (`image/live-packages.txt`). Installs on disk get
 Dolphin instead (`disk-packages.txt`); `build.sh` passes `--live` so the ISO stays
@@ -121,6 +144,7 @@ How it's built:
 - It starts from archiso's `releng` profile, for the boot loaders, firmware and live tools.
 - It swaps releng's systemd-networkd/iwd for NetworkManager and the root autologin for `live`.
 - It fills the root with `install.sh --root --live` and installs `image/presale-test`
+  and `image/report-fillable.pdf`
   before `mkarchiso` packs it.
 - It adds `image/test-packages.txt` and `image/live-packages.txt` to the profile's package list and enables
   `bluetooth.service` and `pcscd.socket`.
@@ -208,5 +232,6 @@ image/build.sh              live ISO (archiso releng + install.sh --root)
 image/test-packages.txt     laptop test tools, live ISO only
 image/live-packages.txt     Thunar, live ISO only
 image/presale-test          the laptop test script, live ISO only
+image/report-fillable.pdf   the Laptop Test Report (fillable) it fills in, unchanged
 out/                        built ISOs (git-ignored)
 ```

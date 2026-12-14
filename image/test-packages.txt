@@ -60,3 +60,6 @@ hdparm              # read speed, ATA secure erase
 lm_sensors          # sensors: temperatures and fan speeds
 stress-ng           # CPU load with result checking
 s-tui               # live graph of temps, clocks and power, with a built-in stress mode
+
+# --- the filled-in report (presale-test pdf)
+python-pymupdf      # fills in image/report-fillable.pdf
